@@ -1,0 +1,13 @@
+Copyright (c) 2026 Victor A. (github.com/jvalvim-bit)
+
+All rights reserved.
+
+This repository is published as a portfolio project, so that its code and
+interface can be read and evaluated. Publishing it does not grant a license to
+use, copy, modify, distribute, sublicense or commercially exploit it.
+
+To ask for permission, contact the repository owner through GitHub.
+
+The Inter and Fraunces fonts in public/ are third-party works under the SIL Open
+Font License 1.1. Their licenses are in public/licenses/. npm dependencies keep
+their own licenses.

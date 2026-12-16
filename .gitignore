@@ -1,0 +1,14 @@
+# dependencies
+node_modules/
+
+# personal data: profile, résumé, job history, connected accounts
+dados/
+
+# Windows shortcut created on first run (holds local paths)
+*.lnk
+
+# logs, temporary files, secrets
+*.log
+*.tmp
+registro.txt*
+.env*

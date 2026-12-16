@@ -1,0 +1,22 @@
+{
+  "name": "painel-de-vagas",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Busca vagas, monta o currículo e se candidata por você, com acompanhamento num programa do Windows.",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "electron": "^41.7.1",
+    "pdfjs-dist": "^4.10.38",
+    "playwright-core": "^1.66.0"
+  },
+  "productName": "Painel de Vagas",
+  "main": "app/principal.js"
+}
