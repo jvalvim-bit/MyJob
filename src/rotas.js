@@ -8,14 +8,15 @@ import { busca, buscarTudo, pararBusca, reavaliarTudo, aplicarAvaliacao } from '
 import { gerarPdf, montarHtml, textoEmail, arrumarCurriculo, curriculoParaTela, meuArquivo, guardarMeuArquivo, tirarMeuArquivo, CATEGORIAS_CV, ESTILOS_CV } from './curriculo.js';
 import { lerArquivo, interpretar } from './leitor.js';
 import { analisar } from './analise.js';
-import { robo, ligar, desligar, responderPedido, abrirNoRobo, preencherPaginaAberta, navegadorAberto, fecharNavegador, fecharJanelaComum, conectar, enviadasHoje, mostrarChrome, esconderChrome, espiar } from './robo.js';
+import { robo, ligar, desligar, responderPedido, abrirNoRobo, preencherPaginaAberta, enviando, navegadorAberto, fecharNavegador, fecharJanelaComum, conectar, enviadasHoje, mostrarChrome, esconderChrome, espiar } from './robo.js';
+import { conferirEtapas, conferencia, podeConferir, sitesParaConferir } from './etapas.js';
 import { areaOk, contaOk, conectadas } from './lista.js';
 import { AREAS } from './filtro.js';
 import { ESTADOS, MUNICIPIOS, lerLocal, escreverLocal, nomeRegiao } from './regiao.js';
 import { hash, norm, umaLinha, limpar } from './util.js';
 
 // O que depende do Windows (abrir arquivo, atalho, sair) é preenchido pelo aplicativo.
-export const sistema = { abrirArquivo: async () => {}, salvarComo: async () => null, executar: async () => ({}), situacao: () => ({}) };
+export const sistema = { abrirFora: () => {}, abrirArquivo: async () => {}, salvarComo: async () => null, executar: async () => ({}), situacao: () => ({}) };
 
 class Recusa extends Error { constructor(msg, codigo = 400) { super(msg); this.codigo = codigo; } }
 const achar = (id) => { if (!Object.hasOwn(db.vagas, id)) throw new Recusa('Vaga não encontrada', 404); return db.vagas[id]; };
@@ -23,7 +24,7 @@ const achar = (id) => { if (!Object.hasOwn(db.vagas, id)) throw new Recusa('Vaga
 const resumo = (v) => ({
   id: v.id, fonte: v.fonte, titulo: v.titulo, empresa: v.empresa, local: v.local, salario: v.salario, contrato: v.contrato, nota: v.nota, categoria: v.categoria,
   alertas: v.alertas, motivos: v.motivos, status: v.status, descartadaPor: v.descartadaPor, motivoParada: v.motivoParada, publicada: v.publicada, marcada: v.marcada,
-  achadaEm: v.achadaEm, atualizadaEm: v.atualizadaEm, enviadaEm: v.enviadaEm, temUrl: !!v.url, email: v.emailContato,
+  achadaEm: v.achadaEm, atualizadaEm: v.atualizadaEm, enviadaEm: v.enviadaEm, etapaSite: v.etapaSite, temUrl: !!v.url, email: v.emailContato,
 });
 // O programa lê o código só ao abrir. Se os arquivos mudaram depois disso, o painel oferece reiniciar.
 const marcaDoCodigo = () => ['src', 'app', 'public'].flatMap((d) => { const p = path.join(RAIZ, d); return fs.existsSync(p) ? fs.readdirSync(p).map((f) => fs.statSync(path.join(p, f)).mtimeMs) : []; }).join();
@@ -32,6 +33,7 @@ const estado = () => ({
   desatualizado: marcaDoCodigo() !== AO_ABRIR,
   robo: { ...robo, chromeAberto: navegadorAberto(), enviadasHoje: enviadasHoje() },
   busca: { rodando: busca.rodando, parando: busca.parar && busca.rodando, sites: busca.sites, ultima: db.ultimaBusca },
+  conferencia: { rodando: conferencia.rodando, ultima: db.ultimaConferencia, pode: sitesParaConferir().length > 0 },
   contas: Object.entries(FONTES).map(([id, f]) => ({ id, nome: f.nome, conectada: !!db.contas[id]?.conectada, caiu: !!db.contas[id]?.caiu, em: db.contas[id]?.em || null })),
   config: db.config, areas: AREAS, regiao: nomeRegiao(db.config), curriculos: CATEGORIAS_CV, meuCurriculo: (({ nome, em }) => nome ? { nome, em } : null)(meuArquivo() || {}),
   nome: lerJson('perfil.json').nome || '', sistema: sistema.situacao(),
@@ -40,7 +42,7 @@ const estado = () => ({
 });
 const mesmaEmpresa = (a, b) => norm(a.empresa) === norm(b.empresa) && !!norm(a.empresa) && !/confidencial/i.test(a.empresa);
 const nucleo = (t) => norm(String(t).replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').split(/\s[-–|]\s/)[0]); // "Auxiliar (VAGA 50+) - Centro" é "auxiliar"
-const JA_FOI = ['enviada', 'vista', 'entrevista', 'contratada', 'recusada'];
+const JA_FOI = ['enviada', 'vista', 'avancou', 'entrevista', 'contratada', 'recusada'];
 
 const ACOES = {
   aprovar: (v) => {
@@ -55,6 +57,7 @@ const ACOES = {
   querer: (v) => { if (v.status !== 'descartada') throw new Recusa('Esta vaga já está na lista.'); v.marcada = true; v.descartadaPor = null; v.escolhida = true; mudarStatus(v, 'nova', 'Você quis esta vaga'); },
   enviada: (v) => { v.motivoParada = null; mudarStatus(v, 'enviada', 'Você marcou como enviada'); },
   vista: (v) => mudarStatus(v, 'vista', 'A empresa viu o currículo'),
+  avancou: (v) => mudarStatus(v, 'avancou', 'Passou para a próxima etapa'),
   entrevista: (v) => mudarStatus(v, 'entrevista', 'Chamaram para entrevista'),
   contratada: (v) => mudarStatus(v, 'contratada', 'Contratação confirmada'),
   recusada: (v) => mudarStatus(v, 'recusada', 'A empresa não seguiu com a candidatura'),
@@ -167,6 +170,12 @@ const rotas = {
     if (!conectadas().length) throw new Recusa('Conecte pelo menos uma conta em Contas para buscar vagas.');
     buscar(); return {};
   },
+  'POST /api/etapas': () => {
+    semConexao();
+    if (robo.ligado) throw new Recusa('Estou enviando currículos. Confiro as etapas assim que terminar.');
+    if (!podeConferir()) throw new Recusa(conferencia.rodando ? 'Já estou conferindo.' : 'Nada para conferir agora. Vale para vagas enviadas pelo Gupy e pelo InfoJobs, com a conta conectada.');
+    conferirEtapas().catch((e) => console.error('Conferência falhou:', e)); return {};
+  },
   'GET /api/cidades': (_, q) => {
     const t = norm(q.get('q')), r = [];
     if (t.length >= 2) for (const [uf, nomes] of Object.entries(MUNICIPIOS)) for (const n of nomes) { const k = norm(n); if (k.includes(t)) r.push({ valor: `${n}/${uf}`, peso: k === t ? 0 : k.startsWith(t) ? 1 : 2, capital: ESTADOS[uf][1] === n }); }
@@ -174,7 +183,7 @@ const rotas = {
   },
   'GET /api/estados': () => Object.entries(ESTADOS).map(([uf, [nome]]) => ({ uf, nome })),
   // Ver e mexer no Chrome escondido do robô.
-  'POST /api/chrome': async (b) => { if (!navegadorAberto()) throw new Recusa('O Chrome do robô não está aberto agora.'); await (b.mostrar ? mostrarChrome() : esconderChrome()); return {}; },
+  'POST /api/chrome': async (b) => { if (!navegadorAberto() || robo.semJanela) throw new Recusa('O robô está trabalhando sem janela. Use "Espiar o robô" para ver o que ele faz.'); await (b.mostrar ? mostrarChrome() : esconderChrome()); return {}; },
   // ---------- currículo ----------
   'GET /api/curriculo': () => ({ ...curriculoParaTela(), estilos: ESTILOS_CV, perfil: lerJson('perfil.json'), meu: meuArquivo() && { nome: meuArquivo().nome, em: meuArquivo().em, tamanho: meuArquivo().tamanho } }),
   'POST /api/curriculo': (b) => { const cv = arrumarCurriculo(b); if (!Object.keys(cv.experiencias).length && !cv.formacao.length) throw new Recusa('Preencha pelo menos uma experiência ou a formação.'); gravarJson('curriculo.json', { ...lerJson('curriculo.json'), ...cv }); return {}; },
@@ -198,9 +207,10 @@ const rotas = {
     responderPedido({ acao: b.acao, respostas: b.respostas }); return {};
   },
   'POST /api/abrir': async (b) => {
-    const url = b.conta ? (Object.hasOwn(FONTES, b.conta) ? FONTES[b.conta].entrar : null) : b.id ? achar(b.id).url : null;
+    const url = b.conta ? (Object.hasOwn(FONTES, b.conta) ? FONTES[b.conta].entrar : null) : b.id ? (b.candidatura && achar(b.id).etapaSite?.link) || achar(b.id).url : null;
     if (!url) throw new Recusa('Sem link para abrir');
     semConexao();
+    if (enviando()) { sistema.abrirFora(url); return {}; } // o Chrome do robô está ocupado: abre no seu navegador
     await abrirNoRobo(url); return {};
   },
   'POST /api/reiniciar': () => {
@@ -269,6 +279,12 @@ if (process.env.ROBO_SEM_AGENDA !== '1') {
     if (h > 0 && faz >= h && !busca.rodando && conectadas().length) buscar();
   };
   setTimeout(conferir, 4000); setInterval(conferir, 60000);
+  // Etapas das candidaturas: de hora em hora, e nunca junto com um envio. Se um site não respondeu, tenta de novo em 15 minutos.
+  const etapas = () => {
+    const u = db.ultimaConferencia, faz = u ? (Date.now() - new Date(u.em)) / 60000 : Infinity;
+    if (db.config.conferirEtapas && faz >= (u?.falhou?.length ? 15 : 60) && podeConferir()) conferirEtapas().catch((e) => console.error('Conferência falhou:', e));
+  };
+  setTimeout(etapas, 20000); setInterval(etapas, 60000);
 }
 
 export async function encerrar() { desligar(); pararBusca(); gravarAgora(); await fecharJanelaComum(); await fecharNavegador(); gravarAgora(); }

@@ -26,6 +26,7 @@ export const CONFIG_PADRAO = {
   ignorarPalavras: [],
   paginas: 2, maxDiasPublicada: 7,
   buscaAutomaticaHoras: 6,
+  conferirEtapas: true,       // de hora em hora vê no Gupy e no InfoJobs se alguma candidatura mudou de etapa
   modo: 'aprovar',            // 'aprovar' = você aprova cada vaga | 'automatico' = entra na fila sozinha
   notaMinima: 70,
   limiteDiario: 25, intervaloSegundos: 20, esperaHumanoMinutos: 10,
@@ -42,7 +43,7 @@ for (const n of ['perfil.json', 'curriculo.json']) {
   if (!fs.existsSync(para) && fs.existsSync(de)) fs.copyFileSync(de, para);
 }
 
-const vazio = { vagas: {}, config: {}, respostas: {}, contas: {}, ultimaBusca: null };
+const vazio = { vagas: {}, config: {}, respostas: {}, contas: {}, ultimaBusca: null, ultimaConferencia: null };
 let banco = fs.existsSync(ARQ) ? { ...vazio, ...JSON.parse(fs.readFileSync(ARQ, 'utf8')) } : structuredClone(vazio);
 // Até a versão 1 havia uma cidade só, em campos separados.
 if (banco.config.cidade && !banco.config.locais) {

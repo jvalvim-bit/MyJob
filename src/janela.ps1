@@ -29,6 +29,10 @@ public class Janelas {
   [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int c, IntPtr b, int n, out int usado);
   static string pasta, titulo = ""; static volatile string modo = "livre"; static volatile int olhar = 0; static volatile bool limpar = false;
   static Dictionary<uint, bool> nossos = new Dictionary<uint, bool>(); static Aviso aviso;
+  // A barra de tarefas cria o botao sozinha quando a janela nasce: alem de mudar o estilo, e preciso pedir para ela tirar.
+  [ComImport, Guid("56FDF342-FD6D-11d0-958A-006097C9A090"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IBarra { void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); void ActivateTab(IntPtr h); void SetActiveAlt(IntPtr h); }
+  static IBarra barra; static Dictionary<IntPtr, int> vezes = new Dictionary<IntPtr, int>();
+  static void Barra(IntPtr h, bool por) { try { if (barra == null) { barra = (IBarra)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11d0-958A-006097C9A090"))); barra.HrInit(); } if (por) barra.AddTab(h); else barra.DeleteTab(h); } catch { } }
   static string Linha(uint p) {
     IntPtr h = OpenProcess(0x1000, false, p); if (h == IntPtr.Zero) return ""; IntPtr b = Marshal.AllocHGlobal(65600);
     try { int n; if (NtQueryInformationProcess(h, 60, b, 65600, out n) != 0) return ""; var u = (U)Marshal.PtrToStructure(b, typeof(U)); return Marshal.PtrToStringUni(u.Texto, u.Tam / 2) ?? ""; }
@@ -45,11 +49,12 @@ public class Janelas {
   static void Esconder(IntPtr h) {
     bool vis = IsWindowVisible(h), mini = IsIconic(h); R r; GetWindowRect(h, out r); int e = GetWindowLong(h, -20), novo = (e | 0x80) & ~0x40000;
     if (novo != e) { if (vis) ShowWindow(h, 0); SetWindowLong(h, -20, novo); if (vis) ShowWindow(h, 8); }
+    int n; vezes.TryGetValue(h, out n); if (novo != e) n = 0; if (vis && n < 8) { vezes[h] = n + 1; Barra(h, false); }
     if (vis && (mini || r.L > -31000)) { if (mini) ShowWindow(h, 4); SetWindowPos(h, IntPtr.Zero, -32000, -32000, 0, 0, 0x15); }
   }
   static void Mostrar(IntPtr h) {
     if (!IsWindowVisible(h)) return; int e = GetWindowLong(h, -20), novo = (e & ~0x80) | 0x40000;
-    if (novo != e) { ShowWindow(h, 0); SetWindowLong(h, -20, novo); ShowWindow(h, 8); }
+    if (novo != e) { ShowWindow(h, 0); SetWindowLong(h, -20, novo); ShowWindow(h, 8); Barra(h, true); }
     // Por cima das outras, sem roubar o teclado de quem esta digitando.
     SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x13);
   }
@@ -62,8 +67,9 @@ public class Janelas {
   public static void Servir(string p) {
     pasta = p; Console.OutputEncoding = new UTF8Encoding(false); uint eu = GetCurrentThreadId();
     // O Windows avisa quando uma janela nasce, ainda invisivel: ela sai da barra antes de aparecer nela.
-    aviso = (k, ev, h, obj, filho, th, ms) => { if (obj == 0 && filho == 0 && modo == "esconder" && DoRobo(h)) Esconder(h); };
-    SetWinEventHook(0x8000, 0x8000, IntPtr.Zero, aviso, 0, 0, 0); SetWinEventHook(0x8002, 0x8002, IntPtr.Zero, aviso, 0, 0, 0);
+    // E avisa quando morre: sem tirar o botao nessa hora, ele ficava na barra mesmo com o Chrome fechado.
+    aviso = (k, ev, h, obj, filho, th, ms) => { if (obj != 0 || filho != 0) return; if (ev == 0x8001) { if (vezes.Remove(h)) Barra(h, false); } else if (modo == "esconder" && DoRobo(h)) Esconder(h); };
+    SetWinEventHook(0x8000, 0x8001, IntPtr.Zero, aviso, 0, 0, 0); SetWinEventHook(0x8002, 0x8002, IntPtr.Zero, aviso, 0, 0, 0);
     SetTimer(IntPtr.Zero, IntPtr.Zero, 400, IntPtr.Zero);
     var t = new Thread(() => {
       string l;
@@ -75,7 +81,7 @@ public class Janelas {
     }); t.IsBackground = true; t.Start();
     Console.WriteLine("pronto"); Console.Out.Flush(); M m;
     while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) {
-      if (limpar) { limpar = false; nossos.Clear(); }
+      if (limpar) { limpar = false; nossos.Clear(); foreach (var h in new List<IntPtr>(vezes.Keys)) vezes[h] = 0; }
       if (m.m == 0x8001) Passar(); else if (m.m == 0x113) { if (modo == "esconder") Passar(); Titulo(); } else DispatchMessage(ref m);
     }
   }

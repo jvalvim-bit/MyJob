@@ -12,11 +12,11 @@ process.env.ROBO_CHROME = path.join(tmp, 'chrome');
 process.env.ROBO_INVISIVEL = '1';
 fs.mkdirSync(process.env.ROBO_DADOS, { recursive: true });
 fs.writeFileSync(path.join(process.env.ROBO_DADOS, 'perfil.json'), JSON.stringify({ nome: 'Maria Teste da Silva', email: 'maria@exemplo.test', telefone: '(98) 90000-0000', cidade: 'São Luís', uf: 'MA', estado: 'Maranhão', cep: '', bairro: '', endereco: '', nascimento: '', pretensao: '1800', escolaridade: 'Ensino Médio Completo', linkedin: '', cnh: 'B' }));
-fs.writeFileSync(path.join(process.env.ROBO_DADOS, 'curriculo.json'), JSON.stringify({ experiencias: { loja: { empresa: 'Loja', cargo: 'Atendente', periodo: '2020 – 2022', itens: ['Atendimento ao público no balcão.'] } }, formacao: [], habilidades: {} }));
+fs.writeFileSync(path.join(process.env.ROBO_DADOS, 'curriculo.json'), JSON.stringify({ experiencias: { sampaio: { empresa: 'Loja', cargo: 'Atendente', periodo: '2020 – 2022', itens: ['Atendimento ao público no balcão.'] } }, formacao: [], habilidades: {} }));
 
 const { db } = await import('../src/banco.js');
 const { FONTES } = await import('../src/fontes.js');
-const { robo, ligar, desligar, responderPedido, navegador, fecharNavegador, fecharJanelaComum, conectar } = await import('../src/robo.js');
+const { robo, ligar, desligar, responderPedido, navegador, navegadorAberto, fecharNavegador, fecharJanelaComum, conectar } = await import('../src/robo.js');
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const batidas = []; // tudo que o site falso recebeu
@@ -43,6 +43,8 @@ const PAGINAS = {
     <a href="javascript:void 0" onclick="fetch('/ENVIOU-info?'+new URLSearchParams({a:a1.value,b:a2.value,c:s1.checked,d:document.querySelector('[name=z2]:checked')?.value})).then(()=>{qs.hidden=true;r.textContent='Candidatura enviada com sucesso'})">CONCLUIR CANDIDATURA</a></div>`),
   '/ilegivel': () => vagaCom("qs.hidden=false", `<form id="qs" hidden onsubmit="event.preventDefault();fetch('/ENVIOU-ilegivel?'+x1.value+x2.value).then(()=>r.textContent='Candidatura enviada')"><textarea id="x1" placeholder="Sua resposta" required></textarea><textarea id="x2" placeholder="Sua resposta" required></textarea><button>Enviar</button></form>`),
   '/captcha': (c) => c.includes('humano=1') ? vagaCom("fetch('/ENVIOU-captcha').then(()=>r.textContent='Inscrição realizada')") : '<h1>Verificação adicional necessária</h1><p>Confirme que você é humano</p>',
+  '/pergunta-e-cpf': () => vagaCom("m.showModal()", `<dialog id="m"><form id="q1" onsubmit="event.preventDefault();q1.hidden=true;q2.hidden=false"><label for="pq">Por que quer esta vaga? *</label><textarea id="pq" required></textarea><button>Próximo</button></form>
+    <form id="q2" hidden onsubmit="event.preventDefault();fetch('/ENVIOU-cpf?'+pq.value+cpf.value).then(()=>{m.close();r.textContent='Candidatura realizada'})"><label>CPF * <input id="cpf" name="cpf" required></label><button>Enviar</button></form></dialog>`),
   '/pago': () => vagaCom("v.showModal()", '<dialog id="v"><p>Falta pouco! Assine o Plano VIP para enviar seu currículo</p><button onclick="fetch(\'/COMPROU\')">Continuar</button><button onclick="fetch(\'/COMPROU\')">Assinar agora</button></dialog>'),
   '/ja-foi': () => '<main><h1>Atendente</h1><p>Você já se candidatou a esta vaga</p></main>' + similares,
   '/encerrada': () => '<main><h1>Atendente</h1><p>Esta vaga foi encerrada</p></main>' + similares,
@@ -82,6 +84,7 @@ before(async () => {
   FONTES.gfalso = { nome: 'Gupy Falso', dominio: /^x/, entrar: base + '/auto-fixo', conferir: base + '/area', botao: '#candidatar', etapas, botaoEtapa, painel, ajuda, login };
   db.contas.gfalso = { conectada: true, em: '2020-01-01' }; db.contas.falso = { conectada: true, em: '2020-01-01' };
   FONTES.falso = { nome: 'Site Falso', dominio: /^127/, entrar: base + '/auto-fixo', botao: '#candidatar' };
+  FONTES.quieto = { ...FONTES.falso, nome: 'Site Quieto', semJanela: true }; db.contas.quieto = { conectada: true, em: '2020-01-01' };
   Object.assign(db.config, { intervaloSegundos: 0, limiteDiario: 999, esperaHumanoMinutos: 1 });
 });
 after(async () => { desligar(); await fecharNavegador(); site.close(); site.closeAllConnections(); await esperar(500); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); });
@@ -114,6 +117,24 @@ test('um clique: envia uma vez e reconhece a confirmação', async () => {
   const { v, pedidos } = await rodar('/um-clique');
   assert.equal(v.status, 'enviada'); assert.equal(pedidos.length, 0); soEnviou(1); assert.ok(v.enviadaEm);
 });
+// "Com janela" aqui é só a intenção: nos testes nenhuma aparece de verdade.
+test('trabalha sem janela, e ao terminar não deixa Chrome aberto', async () => {
+  const janelas = new Set(), ver = setInterval(() => robo.vagaAtual && navegadorAberto() && janelas.add(robo.semJanela), 20);
+  const { v } = await rodar('/um-clique', {}, 'quieto'); clearInterval(ver);
+  assert.equal(v.status, 'enviada'); soEnviou(1); assert.deepEqual([...janelas], [true]); assert.equal(navegadorAberto(), false);
+});
+test('sem janela e apareceu captcha: só então abre a janela, e envia uma vez', async () => {
+  const { v, pedidos } = await rodar('/captcha', { captcha: async (_, pg) => { assert.equal(robo.semJanela, false); await pg.context().addCookies([{ name: 'humano', value: '1', url: base }]); await pg.reload(); } }, 'quieto');
+  assert.equal(v.status, 'enviada', v.motivoParada); assert.equal(pedidos.length, 1); soEnviou(1); await (await navegador()).clearCookies(); await fecharNavegador();
+});
+test('sem janela e a vaga pede CPF: recomeça com janela sem repetir a pergunta já respondida', async () => {
+  const { v, pedidos } = await rodar('/pergunta-e-cpf', {
+    perguntas: (p) => { assert.equal(robo.semJanela, true); return { acao: 'continuar', respostas: { [p.perguntas[0].id]: { valor: 'Gosto da loja', lembrar: false } } }; },
+    sigiloso: async (_, pg) => { assert.equal(robo.semJanela, false); await pg.fill('#cpf', '000'); },
+  }, 'quieto');
+  assert.equal(v.status, 'enviada', v.motivoParada); assert.deepEqual(pedidos.map((p) => p.tipo), ['perguntas', 'sigiloso']); soEnviou(1); assert.match(batidas[0], /Gosto da loja000/);
+  assert.ok(!Object.values(db.respostas).some((r) => r.valor === 'Gosto da loja')); // não pediu para guardar
+});
 const semLogin = async () => (await navegador()).clearCookies();
 const entrarNa = async (ids) => { await conectar(ids); await esperar(3000); await fecharJanelaComum(); for (let k = 0; k < 250 && robo.conexao; k++) await esperar(100); };
 test('login caiu no meio: volta para a fila sem abrir janela, e o envio continua sozinho depois de conectar', async () => {
@@ -138,7 +159,7 @@ test('Gupy: confere o login na área de candidaturas, não na tela de entrar', a
 });
 test('Gupy: passa pelas telas de um botão só até finalizar', async () => {
   const { v, pedidos } = await rodar('/gupy', {
-    completar: async (p, pg) => { assert.match(p.titulo, /currículo no Gupy/); await pg.context().addCookies([{ name: 'cv', value: '1', url: base }]); await pg.reload(); },
+    completar: async (p, pg) => { assert.match(p.titulo, /currículo no Gupy/); await pg.context().addCookies([{ name: 'cv', value: '1', url: base, expires: Date.now() / 1000 + 3600 }]); await pg.reload(); },
     perguntas: (p) => { assert.deepEqual(p.perguntas.map((q) => q.texto), ['Você trabalha na empresa X?']); return { acao: 'continuar', respostas: { [p.perguntas[0].id]: { valor: 'Não', lembrar: true } } }; },
   }, 'gfalso');
   assert.equal(v.status, 'enviada', v.motivoParada); assert.deepEqual(pedidos.map((p) => p.tipo), ['completar', 'perguntas']); soEnviou(1); assert.match(batidas[0], /tr=n&sal=R\$ 1\.800,00/);

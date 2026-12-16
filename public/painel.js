@@ -7,12 +7,12 @@ const nomeSite = (id) => E.contas.find((c) => c.id === id)?.nome ?? 'Adicionada 
 
 const ETAPA = {
   fila: [1, 'Na fila', ''], aplicando: [1, 'Enviando agora', 'agora'], precisa: [1, 'Precisa de você', 'chama'], problema: [1, 'Não foi enviada', 'ruim'],
-  enviada: [2, 'Enviada', ''], vista: [3, 'A empresa viu', ''], entrevista: [4, 'Entrevista', ''], contratada: [5, 'Contratação', ''], recusada: [5, 'Recusada', 'ruim'],
+  enviada: [2, 'Enviada', ''], vista: [3, 'A empresa viu', ''], avancou: [4, 'Avançou de etapa', ''], entrevista: [4, 'Entrevista', ''], contratada: [5, 'Contratação', ''], recusada: [5, 'Recusada', 'ruim'],
 };
-const DEPOIS = ['enviada', 'vista', 'entrevista', 'contratada', 'recusada'];
+const DEPOIS = ['enviada', 'vista', 'avancou', 'entrevista', 'contratada', 'recusada'];
 const GRUPOS = {
   todas: ['Todas', () => true], fila: ['Na fila', (v) => ['fila', 'aplicando'].includes(v.status)], precisa: ['Com pendência', (v) => ['precisa', 'problema'].includes(v.status)],
-  enviadas: ['Enviadas', (v) => DEPOIS.includes(v.status)], resposta: ['Com resposta', (v) => ['vista', 'entrevista', 'contratada', 'recusada'].includes(v.status)],
+  enviadas: ['Enviadas', (v) => DEPOIS.includes(v.status)], resposta: ['Com resposta', (v) => ['vista', 'avancou', 'entrevista', 'contratada', 'recusada'].includes(v.status)],
 };
 const PAGINAS = { candidaturas: 'Candidaturas', vagas: 'Vagas', descartadas: 'Descartadas', contas: 'Contas', dados: 'Meus dados', curriculos: 'Currículo', ajustes: 'Ajustes' };
 
@@ -66,6 +66,7 @@ function textoAoVivo() {
   if (robo.conexao) return robo.conexao.fase === 'entrando' ? 'Esperando você entrar na janela do Chrome' : `Conferindo o login: ${nomeSite(robo.conexao.atual)}`;
   if (robo.ligado) return robo.passo || 'Envio ligado, esperando vagas na fila';
   if (busca.rodando) return `Buscando vagas · ${passoBusca()}%`;
+  if (E.conferencia.rodando) return 'Vendo se alguma candidatura mudou de etapa';
   if (robo.aviso) return robo.aviso;
   if (!temConta()) return 'Conecte uma conta para começar';
   return busca.ultima ? `Última busca: ${quando(busca.ultima.fim).toLowerCase()} · ${plural(prontas().length, 'vaga pronta', 'vagas prontas')} para enviar` : 'Nenhuma busca feita ainda';
@@ -108,7 +109,7 @@ function cartaoRobo() {
   const resta = naFila().length;
   return h('section', { class: 'cartao robo', id: 'cartao-robo' }, bicho(''), h('div', { class: 'corpo-robo' }, h('h2', {}, v.titulo), h('p', { class: 'explica', style: 'margin-top:2px' }, `${v.empresa} · ${nomeSite(v.fonte)}${resta ? ` · faltam ${resta} na fila` : ''}`),
     h('ol', { class: 'trilha', id: 'trilha' }, TRILHA.map((t) => h('li', {}, t))), h('p', { class: 'explica', id: 'passo-robo' }),
-    h('div', { class: 'acoes' }, h('button', { class: 'bt', id: 'b-espiar', 'aria-pressed': String(espiando), onclick: () => { espiando = !espiando; desenhar(true); } }, icone('olho'), espiando ? 'Parar de espiar' : 'Espiar o robô'), h('button', { class: 'bt', id: 'b-chrome', onclick: faz('chrome', { mostrar: !robo.chromeVisivel }) }, robo.chromeVisivel ? 'Esconder o Chrome' : 'Mostrar o Chrome'))),
+    h('div', { class: 'acoes' }, h('button', { class: 'bt', id: 'b-espiar', 'aria-pressed': String(espiando), onclick: () => { espiando = !espiando; desenhar(true); } }, icone('olho'), espiando ? 'Parar de espiar' : 'Espiar o robô'), !robo.semJanela && h('button', { class: 'bt', id: 'b-chrome', onclick: faz('chrome', { mostrar: !robo.chromeVisivel }) }, robo.chromeVisivel ? 'Esconder o Chrome' : 'Mostrar o Chrome'))),
     espiando && h('div', { class: 'visor', id: 'visor' }, 'Abrindo a imagem'));
 }
 // Vagas que ficam de fora porque o site não está conectado.
@@ -181,9 +182,11 @@ function cartaoPedido() {
 }
 
 // ---------- candidaturas ----------
+const temTeste = (v) => !!v.etapaSite?.teste && ['avancou', 'entrevista'].includes(v.status);
 function celEtapa(v) {
-  const [n, t, tom] = ETAPA[v.status], espera = v.status === 'enviada' && v.enviadaEm ? diasAtras(v.enviadaEm) : 0;
-  const obs = ['precisa', 'problema'].includes(v.status) ? v.motivoParada : espera >= 5 ? `Sem resposta há ${espera} dias` : null;
+  const [n, t, tomBase] = ETAPA[v.status], espera = v.status === 'enviada' && v.enviadaEm ? diasAtras(v.enviadaEm) : 0, s = v.etapaSite, tom = temTeste(v) ? 'chama' : tomBase;
+  const doSite = s && s.situacao === v.status && ['vista', 'avancou', 'entrevista'].includes(v.status) ? `${s.texto}${temTeste(v) ? '. Tem teste para você fazer' : ''}` : null;
+  const obs = ['precisa', 'problema'].includes(v.status) ? v.motivoParada : s?.encerrada && !['contratada', 'recusada'].includes(v.status) ? 'A empresa fechou a vaga' : doSite ?? (espera >= 5 ? `Sem resposta há ${espera} dias` : null);
   return h('td', { class: 'et' }, h('div', { class: 'etapa ' + tom }, h('div', { class: 'passos', role: 'img', 'aria-label': `Etapa ${n} de 5` }, [1, 2, 3, 4, 5].map((i) => h('i', { class: i <= n ? 'ok' : null }))), h('b', {}, t), obs && h('small', {}, obs)));
 }
 function celMudar(v) {
@@ -206,8 +209,8 @@ function telaCandidaturas() {
     cabecalho('Minhas candidaturas', { pilulas: [seletorSite(), Object.entries(GRUPOS).map(([id, [t, tem]]) => { const n = todas.filter(tem).length; return h('button', { class: 'pilula' + (id === 'precisa' && n ? ' chama' : ''), id: 'g-' + id, 'aria-pressed': String(f.grupo === id), onclick: () => { f.grupo = id; desenhar(true); } }, n ? `${t} ${n}` : t); })] }),
     cartaoPedido(), cartaoRobo(), cartaoBusca(), avisoContas(), f.grupo === 'fila' && faixaAreas('Enviar só'),
     h('section', { class: 'cartao' },
-      h('header', {}, h('div', {}, h('h2', {}, f.dia ? porExtenso(f.dia + 'T12:00') : 'Onde já enviei', f.dia === chaveDia(new Date()) && h('span', { class: 'selo' }, 'hoje')), h('p', {}, todas.length ? `${plural(enviadas.length, 'enviada', 'enviadas')} de ${plural(todas.length, 'candidatura', 'candidaturas')}` : 'Nenhuma candidatura ainda')),
-        h('div', { class: 'botoes' }, f.grupo === 'fila' && vs.some((v) => v.status === 'fila') && h('button', { class: 'bt', id: 'b-esvaziar', onclick: faz('acao', { acao: 'voltar', ids: vs.filter((v) => v.status === 'fila').map((v) => v.id) }) }, `Tirar ${vs.filter((v) => v.status === 'fila').length === 1 ? 'a vaga' : `as ${vs.filter((v) => v.status === 'fila').length}`} da fila`), h('button', { class: 'bt seta', id: 's-antes', 'aria-label': 'Semana anterior', onclick: anda(-1) }, '‹'), h('button', { class: 'bt', id: 's-hoje', onclick: () => { f.semana = 0; f.dia = f.dia ? null : chaveDia(new Date()); desenhar(true); } }, f.dia ? 'Ver todas' : 'Hoje'), h('button', { class: 'bt seta', id: 's-depois', 'aria-label': 'Semana seguinte', disabled: f.semana === 0, onclick: anda(1) }, '›'))),
+      h('header', {}, h('div', {}, h('h2', {}, f.dia ? porExtenso(f.dia + 'T12:00') : 'Onde já enviei', f.dia === chaveDia(new Date()) && h('span', { class: 'selo' }, 'hoje')), h('p', {}, todas.length ? `${plural(enviadas.length, 'enviada', 'enviadas')} de ${plural(todas.length, 'candidatura', 'candidaturas')}${E.conferencia.ultima ? ` · etapas conferidas ${quando(E.conferencia.ultima.em).toLowerCase()}` : ''}` : 'Nenhuma candidatura ainda')),
+        h('div', { class: 'botoes' }, E.conferencia.pode && f.grupo !== 'fila' && h('button', { class: 'bt' + (E.conferencia.rodando ? ' gira' : ''), id: 'b-etapas', disabled: E.conferencia.rodando || E.robo.ligado, title: 'Olha no Gupy e no InfoJobs se alguma candidatura andou', onclick: faz('etapas', {}) }, E.conferencia.rodando ? 'Conferindo…' : 'Conferir etapas'), f.grupo === 'fila' && vs.some((v) => v.status === 'fila') && h('button', { class: 'bt', id: 'b-esvaziar', onclick: faz('acao', { acao: 'voltar', ids: vs.filter((v) => v.status === 'fila').map((v) => v.id) }) }, `Tirar ${vs.filter((v) => v.status === 'fila').length === 1 ? 'a vaga' : `as ${vs.filter((v) => v.status === 'fila').length}`} da fila`), h('button', { class: 'bt seta', id: 's-antes', 'aria-label': 'Semana anterior', onclick: anda(-1) }, '‹'), h('button', { class: 'bt', id: 's-hoje', onclick: () => { f.semana = 0; f.dia = f.dia ? null : chaveDia(new Date()); desenhar(true); } }, f.dia ? 'Ver todas' : 'Hoje'), h('button', { class: 'bt seta', id: 's-depois', 'aria-label': 'Semana seguinte', disabled: f.semana === 0, onclick: anda(1) }, '›'))),
       h('div', { class: 'barra', style: `--v:${todas.length ? enviadas.length / todas.length * 100 : 0}%` }, h('i')),
       regua(dias, (k) => enviadas.filter((v) => v.enviadaEm && chaveDia(v.enviadaEm) === k).length, 'Envios por dia'),
       vs.length ? h('table', { class: 't-cand' }, h('thead', {}, h('tr', {}, ['Vaga', 'Site', 'Etapa', 'Data', 'Atualizar'].map((t, i) => h('th', { class: i === 1 ? 'sit' : null }, t)))), h('tbody', {}, vs.map((v) => linha(v, celVaga(v), h('td', { class: 'sit fraco' }, nomeSite(v.fonte)), celEtapa(v), h('td', { class: 'num fraco' }, DEPOIS.includes(v.status) ? quando(v.enviadaEm || v.atualizadaEm) : 'Não enviada'), celMudar(v)))))
@@ -304,7 +307,7 @@ async function telaAjustes() {
     h('p', { class: 'explica', style: 'margin-top:16px' }, 'As áreas (vendas, atendimento, restaurante…) você liga e desliga direto na tela Vagas.')),
   h('section', { class: 'cartao' }, h('h2', {}, 'Como enviar'), h('div', { class: 'grade' }, h('label', { class: 'campo' }, h('span', {}, 'Modo'), h('select', { name: 'modo' }, h('option', { value: 'aprovar', selected: c.modo === 'aprovar' }, 'Eu marco as vagas'), h('option', { value: 'automatico', selected: c.modo === 'automatico' }, 'Automático')), h('small', {}, 'No automático, vagas CLT com a nota mínima entram na fila sozinhas. O envio ainda depende de "Iniciar envio".')),
     num('notaMinima', 'Nota mínima', 'De 0 a 100. Acima dela, a vaga já vem marcada.'), num('limiteDiario', 'Máximo de envios por dia', 'Acima de 30 por dia, os sites podem desconfiar e bloquear a conta.'), num('intervaloSegundos', 'Segundos entre uma vaga e outra'), num('esperaHumanoMinutos', 'Minutos esperando você', 'Depois disso ele passa para outro site'),
-    caixa('confirmarAntesDeEnviar', 'Pedir minha confirmação antes do último clique', c.confirmarAntesDeEnviar, 'Vale para vagas com formulário. Em sites de um clique só, iniciar o envio já autoriza.'), caixa('mostrarSuperior', 'Mostrar o curso superior no currículo', c.mostrarSuperior, 'Desmarque se achar que o diploma atrapalha em vagas de entrada.'), caixa('mostrarChrome', 'Deixar o Chrome do robô sempre à vista', c.mostrarChrome, 'Desligado, ele trabalha escondido e só aparece quando precisa de você.'))),
+    caixa('confirmarAntesDeEnviar', 'Pedir minha confirmação antes do último clique', c.confirmarAntesDeEnviar, 'Vale para vagas com formulário. Em sites de um clique só, iniciar o envio já autoriza.'), caixa('mostrarSuperior', 'Mostrar o curso superior no currículo', c.mostrarSuperior, 'Desmarque se achar que o diploma atrapalha em vagas de entrada.'), caixa('conferirEtapas', 'Conferir as etapas sozinho', c.conferirEtapas, 'De hora em hora olha suas candidaturas no Gupy e no InfoJobs e avisa quando uma avança ou é recusada.'), caixa('mostrarChrome', 'Deixar o Chrome do robô sempre à vista', c.mostrarChrome, 'Desligado, ele trabalha sem janela nenhuma e só abre uma quando precisa de você.'))),
   h('section', { class: 'cartao' }, h('h2', {}, 'O programa'), h('div', { class: 'grade' }, caixa('ficarNaBandeja', 'Continuar trabalhando quando eu fechar a janela', c.ficarNaBandeja, 'Fica perto do relógio, no ícone do cachorro.'),
     h('label', { class: 'marca largo' }, h('input', { type: 'checkbox', id: 'c-inicio', checked: !!s.inicio, onchange: tentar(async (e) => { await api('sistema', { acao: 'inicio', ligar: e.target.checked }); recado(e.target.checked ? 'Vai abrir junto com o Windows' : 'Não abre mais sozinho'); }) }), h('span', {}, 'Abrir junto com o Windows', h('small', {}, 'Abre escondido, perto do relógio.')))),
     h('div', { class: 'acoes' }, h('button', { type: 'button', class: 'bt', id: 'b-atalho', onclick: tentar(async () => { await api('sistema', { acao: 'atalho' }); recado('Atalho criado na área de trabalho'); }) }, s.atalho ? 'Refazer atalho na área de trabalho' : 'Criar atalho na área de trabalho'), h('button', { type: 'button', class: 'bt', id: 'b-pasta', onclick: tentar(() => api('sistema', { acao: 'pasta' })) }, 'Abrir a pasta do programa'), h('button', { type: 'button', class: 'bt', id: 'b-sair', onclick: tentar(() => api('sistema', { acao: 'sair' })) }, 'Sair do programa'))),
@@ -343,7 +346,7 @@ async function abrirGaveta(id) {
   const acoes = { nova: [v.url && B('Colocar na fila', 'aprovar', true), B('Não quero', 'descartar')], fila: [B('Tirar da fila', 'voltar'), B('Não quero', 'descartar')], descartada: [B('Quero esta vaga', 'querer', true)], precisa: [v.url && B('Tentar de novo', 'aprovar', true), B('Já foi enviada', 'enviada'), B('Desistir', 'descartar')] };
   acoes.problema = acoes.precisa;
   const sec = (t, ...x) => [h('h3', {}, t), ...x];
-  g.replaceChildren(h('div', { class: 'cima' }, h('button', { class: 'elo', onclick: () => g.close() }, 'Fechar'), h('h2', {}, v.titulo), h('p', { class: 'explica' }, v.empresa), h('div', { class: 'acoes' }, acoes[v.status], v.url && h('a', { class: 'bt', href: v.url, target: '_blank', rel: 'noreferrer' }, 'Ver no site'))),
+  g.replaceChildren(h('div', { class: 'cima' }, h('button', { class: 'elo', onclick: () => g.close() }, 'Fechar'), h('h2', {}, v.titulo), h('p', { class: 'explica' }, v.empresa), h('div', { class: 'acoes' }, acoes[v.status], v.etapaSite?.link && DEPOIS.includes(v.status) && h('button', { class: 'bt' + (temTeste(v) ? ' forte' : ''), id: 'b-candidatura', onclick: tentar(async () => { await api('abrir', { id: v.id, candidatura: true }); recado('Abrindo no Chrome do robô, já com a sua conta'); }) }, temTeste(v) ? 'Fazer o teste' : 'Ver minha candidatura'), v.url && h('a', { class: 'bt', href: v.url, target: '_blank', rel: 'noreferrer' }, 'Ver no site'))),
     h('div', { class: 'corpo' }, v.motivoParada && h('p', { class: 'parada' }, v.motivoParada),
       h('dl', { class: 'fatos' }, [['Salário', (salario(v.salario) || 'A combinar') + (v.salario?.origem === 'descrição' ? ' (citado no texto da vaga)' : '')], ['Contrato', v.contrato || 'Não informado'], ['Local', v.local || 'Não informado'], ['Publicada', v.publicada ? faltam(v.publicada) : 'Não informado'], ['Site', v.nomeFonte]].flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])),
       sec(filtrada ? 'Por que foi descartada' : `Combina ${v.nota} de 100`, h('ul', { class: 'sinais' }, (v.motivos || []).map((m) => h('li', { class: filtrada ? 'olho' : null }, m)), (v.alertas || []).map((m) => h('li', { class: 'olho' }, m)))),

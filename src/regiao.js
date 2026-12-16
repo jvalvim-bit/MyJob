@@ -65,4 +65,21 @@ export function cidadeOk(local, cfg) {
   if (cfg.alcance === 'estados') return uf ? cfg.estados.includes(uf) : partes.some((p) => UFS_DE.get(p)?.some((x) => cfg.estados.includes(x)));
   return cfg.locais.map(lerLocal).filter(Boolean).some((a) => (!uf || uf === a.uf) && partes.includes(norm(a.cidade)));
 }
+const semZ = (s) => s.replace(/z/g, 's'); // "São Luiz" também é São Luís
+/** O site diz que é na sua cidade, mas o título diz outra: "Vendedor Imperatriz - MA". Devolve "Imperatriz/MA", ou null.
+ *  Só vale cidade seguida da sigla do estado: sozinha, "Central" ou "Natal" pode ser outra coisa. */
+export function outraCidade(titulo, cfg) {
+  if (cfg.alcance === 'brasil') return null;
+  const t = norm(titulo), minhas = cfg.alcance === 'estados' ? [] : cfg.locais.map(lerLocal).filter(Boolean);
+  if (minhas.some((a) => semZ(t).includes(semZ(norm(a.cidade))))) return null;
+  for (const m of t.matchAll(/[\s/,(–-]+([a-z]{2})(?![a-z0-9])/g)) {
+    const uf = m[1].toUpperCase(); if (!ESTADOS[uf] || (cfg.alcance === 'estados' && cfg.estados.includes(uf))) continue;
+    const palavras = t.slice(0, m.index).split(/\s+/).slice(-6);
+    for (let i = 0; i < palavras.length; i++) { // a mais comprida primeiro
+      const k = palavras.slice(i).join(' ').replace(/^[^a-z]+/, ''), cidade = k && MUNICIPIOS[uf].find((c) => norm(c) === k);
+      if (cidade) return `${cidade}/${uf}`;
+    }
+  }
+  return null;
+}
 export { slug };

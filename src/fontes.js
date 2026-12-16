@@ -51,9 +51,10 @@ function detalheBase($) {
 // urlBusca(termo, alvo, página): o alvo vem de regiao.js. Devolve null quando o site não sabe buscar daquele jeito.
 // conferir: página que só abre direto para quem está logado. login: endereço que significa "entre na sua conta", quando o padrão geral do robô não serve.
 const cidadeUf = (a) => `${slug(a.cidade ?? a.capital)}-${a.uf.toLowerCase()}`; // sem busca por estado, vai na capital
+// semJanela: conferido que o site funciona com o Chrome sem janela nenhuma. O BNE não aceita.
 export const FONTES = {
   infojobs: {
-    nome: 'InfoJobs',
+    nome: 'InfoJobs', semJanela: true,
     casa: 'https://www.infojobs.com.br/', entrar: 'https://www.infojobs.com.br/', dominio: /(^|\.)infojobs\.com\.br$/,
     conferir: 'https://www.infojobs.com.br/',
     urlBusca: (termo, a, p) => a.tipo === 'remoto' ? null : `https://www.infojobs.com.br/vagas-de-emprego-${slug(termo)}${a.tipo === 'cidade' ? `-em-${slug(a.cidade)},-${a.uf.toLowerCase()}` : a.tipo === 'estado' ? `-em-${slug(a.estado)}` : ''}.aspx${p > 1 ? `?page=${p}` : ''}`,
@@ -77,7 +78,7 @@ export const FONTES = {
   },
 
   trabalhabrasil: {
-    nome: 'Trabalha Brasil',
+    nome: 'Trabalha Brasil', semJanela: true,
     casa: 'https://www.trabalhabrasil.com.br/', entrar: 'https://www.trabalhabrasil.com.br/Login?tipoPerfil=Candidato', dominio: /(^|\.)trabalhabrasil\.com\.br$/,
     conferir: 'https://www.trabalhabrasil.com.br/',
     urlBusca: (termo, a, p) => a.tipo === 'remoto' ? null : `https://www.trabalhabrasil.com.br/vagas-de-emprego${a.tipo === 'brasil' ? '' : `-em-${cidadeUf(a)}`}/${slug(termo)}${p > 1 ? `?pagina=${p}` : ''}`,
@@ -116,7 +117,7 @@ export const FONTES = {
   },
 
   vagas: {
-    nome: 'Vagas.com',
+    nome: 'Vagas.com', semJanela: true,
     casa: 'https://www.vagas.com.br/', entrar: 'https://www.vagas.com.br/login-candidatos', dominio: /(^|\.)vagas\.com\.br$/,
     conferir: 'https://www.vagas.com.br/meu-curriculo',
     urlBusca: (termo, a, p) => p > 1 || a.tipo === 'remoto' ? null : `https://www.vagas.com.br/vagas-de-${slug(termo)}${a.tipo === 'cidade' ? `-em-${cidadeUf(a)}` : a.tipo === 'estado' ? `-em-${slug(a.estado)}` : ''}`,
@@ -131,9 +132,9 @@ export const FONTES = {
   },
 
   gupy: {
-    nome: 'Gupy',
-    casa: 'https://portal.gupy.io/', entrar: 'https://portal.gupy.io/my-applications', tituloDentro: /^Minhas candidaturas\b/i, dominio: /(^|\.)gupy\.io$/,
-    conferir: 'https://portal.gupy.io/my-applications', login: /\/candidates\/(signin|signup|passwordless-signin|forgot-password)\b/i,
+    nome: 'Gupy', semJanela: true,
+    casa: 'https://portal.gupy.io/', entrar: 'https://portal.gupy.io/my/applications', tituloDentro: /^Minhas candidaturas\b/i, dominio: /(^|\.)gupy\.io$/,
+    conferir: 'https://portal.gupy.io/my/applications', login: /\/candidates\/(signin|signup|passwordless-signin|forgot-password)\b/i,
     urlBusca: (termo, a, p) => `https://portal.gupy.io/job-search/term=${encodeURIComponent(termo)}${a.estado ? `&state=${encodeURIComponent(a.estado)}` : ''}${a.tipo === 'cidade' ? `&city=${encodeURIComponent(a.cidade)}` : a.tipo === 'remoto' ? '&workplaceTypes[]=remote' : ''}&page=${p}`,
     lerBusca: ($) => {
       const n = $('#__NEXT_DATA__').text();

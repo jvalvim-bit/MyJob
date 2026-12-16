@@ -148,6 +148,7 @@ else {
     if (!await semVersaoAntiga()) { saindo = true; return app.exit(0); }
     rotas = await import('../src/rotas.js');
     Object.assign(rotas.sistema, {
+      abrirFora,
       abrirArquivo: async (f) => { const erro = await shell.openPath(f); if (erro) throw new Error('O Windows não conseguiu abrir o arquivo.'); },
       salvarComo: async (f) => {
         const { canceled, filePath } = await dialog.showSaveDialog(janela, { title: 'Salvar currículo', defaultPath: path.join(app.getPath('downloads'), path.basename(f)), filters: [{ name: 'Currículo', extensions: [path.extname(f).slice(1)] }] });
@@ -158,6 +159,7 @@ else {
       situacao: verSituacao,
     });
     rotas.avisos.on('mudou', mudou);
+    rotas.avisos.on('etapas', (l) => { if (janela?.isVisible() && janela.isFocused()) return; avisarWindows(l.length === 1 ? 'Uma candidatura mudou de etapa' : `${l.length} candidaturas mudaram de etapa`, l.slice(0, 4).map(({ vaga, texto }) => `${vaga.titulo.slice(0, 38)}: ${texto}`).join('\n')); });
     for (const v of Object.values(rotas.db.vagas)) visto.status.set(v.id, v.status);
     ok(); criarBandeja(); atalhoDaPasta();
   }).catch((e) => { anotar(e); dialog.showErrorBox(NOME, `O programa não conseguiu abrir.\n\n${e.message}`); app.exit(1); });

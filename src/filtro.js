@@ -1,6 +1,6 @@
 // Decide se uma vaga serve e dá uma nota de 0 a 100, sempre dizendo o motivo.
 import { norm, hash, diasDesde } from './util.js';
-import { cidadeOk } from './regiao.js';
+import { cidadeOk, outraCidade } from './regiao.js';
 export { cidadeOk };
 
 export function lerReais(txt) {
@@ -64,6 +64,8 @@ export function avaliar(v, cfg) {
   const cid = cidadeOk(v.local, cfg);
   if (cid === false) return barrar(`Fora da sua região (${v.local})`);
 
+  const outra = outraCidade(v.titulo, cfg);
+  if (outra) return barrar(`O título diz ${outra}, fora da sua região`);
   if (cid === null && v.fonte !== 'manual') return barrar('Não informa a cidade');
 
   const contrato = v.contrato;

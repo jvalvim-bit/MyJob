@@ -11,7 +11,7 @@
 ![Node.js](https://img.shields.io/badge/Node.js-20%2B-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white)
 ![Playwright](https://img.shields.io/badge/Playwright-core-2EAD33?style=flat-square)
 ![Frontend](https://img.shields.io/badge/frontend-vanilla%20JS-f7df1e?style=flat-square&logo=javascript&logoColor=black)
-![Tests](https://img.shields.io/badge/tests-67-3f7f74?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-77-3f7f74?style=flat-square)
 
 <img src="docs/images/applications.png" alt="Applications screen: sent applications by day, with the current stage of each one" width="900" />
 
@@ -31,11 +31,11 @@ The interface is in Brazilian Portuguese, since it targets Brazilian job boards:
 
 - **Search across five job boards**, by city, by state or nationwide, on demand or every few hours.
 - **Filtering with a reason.** Each job gets a score from 0 to 100. Discarded jobs show why: too old, outside the region, below the minimum salary, not a formal (CLT) contract.
-- **Automatic applications** in a Chrome that stays off-screen and only shows up when it needs you.
+- **Automatic applications** in a Chrome with no window. One only opens when a step needs you.
 - **Questions answered once.** Employer questions appear in the app with suggested answers taken from your own résumé. Approved answers are reused in later applications.
 - **One résumé per job type**, with a live preview and PDF output. It rearranges what you wrote and never invents experience.
 - **Résumé check.** Rule-based analysis of the generated résumé or of your own PDF or Word file, done entirely offline.
-- **Application tracking**, from queued to sent, viewed, interview and result.
+- **Application tracking that updates itself.** Every hour the app reads your applications on Gupy and InfoJobs, updates the stage of each one and sends a Windows notification when something changes.
 - **Runs in the background** from the system tray, with Windows notifications and a daily sending limit.
 
 ## Screenshots
@@ -45,6 +45,12 @@ The interface is in Brazilian Portuguese, since it targets Brazilian job boards:
 Choose the areas you want, uncheck what you don't, and start. A job you skip doesn't come back.
 
 <img src="docs/images/jobs.png" alt="Jobs screen: area filters and a list of jobs with salary, date, site and match score" width="900" />
+
+### See how far each application got
+
+The stage comes from the job board itself. If a company is waiting for you to take a test, the row says so and links to it.
+
+<img src="docs/images/stages.png" alt="Applications with a response: one waiting for a test, one under review and one at the interview stage" width="900" />
 
 ### Answer the employer's questions without leaving the app
 
@@ -80,7 +86,8 @@ Some decisions behind it:
 - **No local server.** The window talks to the app through a private Electron protocol (`painel://`), so no network port is opened. The renderer runs sandboxed, with context isolation and no Node.js access.
 - **"Sent" means confirmed.** An application is only marked as sent when the site itself shows a confirmation, or when you confirm it yourself.
 - **Your login stays in the browser.** You sign in through a regular Chrome window with its own profile. The app never asks for, types or stores your passwords.
-- **No flicker.** A small PowerShell/C# helper listens to Windows events to keep the robot's Chrome out of the taskbar until a person is needed.
+- **Out of the way.** The robot works in headless Chrome. If it reaches a captcha or a document field, it restarts that application in a regular window and reuses the answers you already gave. BNE doesn't accept headless Chrome, so there a small PowerShell/C# helper keeps the window hidden and off the taskbar.
+- **Stages are read, never guessed.** If two applications look the same, the app leaves both alone. A stage only moves forward, and one you set by hand is not moved back.
 - **Crash-safe storage.** Data lives in local JSON files, written to a temporary file and then renamed.
 - **No framework, no build step.** The interface is plain HTML, CSS and JavaScript.
 
@@ -92,6 +99,7 @@ Some decisions behind it:
 | Fills in forms with the profile and answers you provided | Solves or bypasses captchas |
 | Stops searching a site that refuses access | Clicks on paid plans or upgrades |
 | Respects a daily limit (25 by default) | Makes up experience or answers |
+| Reads your applications page to update stages | Withdraws an application or takes a test for you |
 
 Your profile, résumé and history stay on your computer, in the `dados/` folder, which Git ignores. A search sends only job titles and places to the job boards. Your details and résumé leave the computer only when you apply, and they go to that job's site.
 
@@ -118,14 +126,14 @@ On first use, fill in **Meus dados** (your details) and **Currículo** (résumé
 npm test
 ```
 
-The 67 tests cover filtering, résumé generation and reading, the app's routes, and the robot itself, which runs in a real Chrome against fake job pages. No real application is ever sent. Google Chrome must be installed.
+The 77 tests cover filtering, résumé generation and reading, application stages, the app's routes, and the robot itself, which runs in a real Chrome against fake job pages. No real application is ever sent. Google Chrome must be installed.
 
 ## Project structure
 
 ```text
 app/       Electron main process: window, tray, notifications
 public/    Interface: HTML, CSS and JavaScript
-src/       Search, filters, résumé, form filling and the robot
+src/       Search, filters, résumé, form filling, stages and the robot
 modelo/    Blank profile and résumé used on first run
 teste/     Automated tests
 docs/      Images for this page

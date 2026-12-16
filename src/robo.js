@@ -1,5 +1,6 @@
-// Abre as vagas aprovadas num Chrome, preenche e envia. O Chrome trabalha fora da tela e só aparece quando a etapa é de gente:
-// senha, captcha, documento, termo de aceite ou algo que ele não sabe resolver. Pergunta de vaga você responde no painel.
+// Abre as vagas aprovadas num Chrome, preenche e envia. O Chrome trabalha sem janela nenhuma, então não há o que aparecer na
+// tela nem na barra do Windows. A janela só é aberta quando a etapa é de gente: senha, captcha, documento, termo de aceite ou
+// algo que ele não sabe resolver. Pergunta de vaga você responde no painel.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,15 +19,15 @@ import { esperar, norm, hoje } from './util.js';
 // O perfil do Chrome fica fora do projeto: guarda seus logins e sobrevive se você mover a pasta.
 export const DIR_CHROME = process.env.ROBO_CHROME || path.join(os.homedir(), '.robo-de-vagas', 'chrome');
 
-export const robo = { ligado: false, vagaAtual: null, passo: '', pedido: null, aviso: null, conexao: null, chromeVisivel: false };
+export const robo = { ligado: false, vagaAtual: null, passo: '', pedido: null, aviso: null, conexao: null, chromeVisivel: false, semJanela: true };
 const avisar = () => avisos.emit('mudou');
 const passo = (t) => { if (robo.passo !== t) { robo.passo = t; avisar(); } };
 
 // ---------- navegador ----------
 let contexto = null;
-let abrindo = null;
+let abrindo = null, fechando = null;
 let atual = null; // página em que o robô está agora
-const INVISIVEL = process.env.ROBO_INVISIVEL === '1'; // só nos testes: sem janela nenhuma
+const INVISIVEL = process.env.ROBO_INVISIVEL === '1'; // só nos testes: nem quando pede janela ela aparece
 const LONGE = { left: -32000, top: -32000 }, PERTO = { left: 90, top: 50, width: 1280, height: 860 };
 
 async function posicionar(pg, bounds) {
@@ -39,7 +40,7 @@ async function posicionar(pg, bounds) {
 }
 /** Traz o Chrome do robô para a tela. */
 export async function mostrarChrome(pg = atual) {
-  if (!contexto || INVISIVEL) return;
+  if (!contexto || INVISIVEL || robo.semJanela) return;
   pg = pg && !pg.isClosed() ? pg : contexto.pages().at(-1);
   if (!pg) return;
   await arrumarJanela('mostrar', DIR_CHROME);
@@ -49,7 +50,7 @@ export async function mostrarChrome(pg = atual) {
 }
 /** Devolve o Chrome para fora da tela e tira da barra de tarefas. Ele continua trabalhando. */
 export async function esconderChrome() {
-  if (!contexto || INVISIVEL || db.config.mostrarChrome) return;
+  if (!contexto || INVISIVEL || robo.semJanela || db.config.mostrarChrome) return;
   await arrumarJanela('esconder', DIR_CHROME);
   for (const pg of contexto?.pages() ?? []) await posicionar(pg, LONGE).catch(() => {});
   if (robo.chromeVisivel) { robo.chromeVisivel = false; avisar(); }
@@ -59,18 +60,24 @@ export async function espiar() {
   if (!atual || atual.isClosed()) return null;
   return atual.screenshot({ type: 'jpeg', quality: 55, timeout: 4000 }).catch(() => null);
 }
-export async function navegador() {
+/** Com ou sem janela? Trocar de um para o outro fecha o Chrome e abre de novo, com os mesmos logins. Sem dizer, usa o que estiver aberto. */
+export async function navegador(comJanela) {
+  if (comJanela === undefined && db.config.mostrarChrome) comJanela = true;
+  if (abrindo) await abrindo.catch(() => {});
+  if (contexto && comJanela !== undefined && robo.semJanela === comJanela) await fecharNavegador();
   if (contexto) return contexto;
   abrindo ??= (async () => {
-    await fecharJanelaComum();
+    await fechando; await fecharJanelaComum();
     fs.mkdirSync(DIR_CHROME, { recursive: true }); limparAbas();
-    if (!INVISIVEL) await arrumarJanela(db.config.mostrarChrome ? 'livre' : 'esconder', DIR_CHROME); // antes de abrir, para nem piscar na barra
+    const sem = INVISIVEL || !comJanela;
+    if (!sem) await arrumarJanela(db.config.mostrarChrome ? 'livre' : 'esconder', DIR_CHROME); // antes de abrir, para nem piscar na barra
     // chromiumSandbox: sem isso o Playwright desliga a proteção que isola as páginas do seu computador.
-    const c = await chromium.launchPersistentContext(DIR_CHROME, { channel: 'chrome', headless: INVISIVEL, viewport: null, chromiumSandbox: true, args: db.config.mostrarChrome || INVISIVEL ? [] : [`--window-position=${LONGE.left},${LONGE.top}`, '--window-size=1280,900'] })
+    const c = await chromium.launchPersistentContext(DIR_CHROME, { channel: 'chrome', headless: sem, viewport: sem ? { width: 1280, height: 860 } : null, chromiumSandbox: true, args: db.config.mostrarChrome || sem ? [] : [`--window-position=${LONGE.left},${LONGE.top}`, '--window-size=1280,900'] })
       .catch((e) => { throw /existing browser session|has been closed|in use/i.test(e.message) ? new Error('Já existe uma janela do Chrome do robô aberta. Feche-a e tente de novo.') : e; });
     c.on('close', () => { if (contexto !== c) return; contexto = null; atual = null; robo.chromeVisivel = false; responderPedido({ acao: 'fechou' }); avisar(); });
-    contexto = c;
-    robo.chromeVisivel = db.config.mostrarChrome && !INVISIVEL;
+    contexto = c; robo.semJanela = !comJanela;
+    for (const velha of c.pages().slice(1)) await velha.close().catch(() => {}); // aba que sobrou da última vez
+    robo.chromeVisivel = db.config.mostrarChrome && !sem;
     esconderChrome();
     if (!INVISIVEL && !guardaLogins()) await ligarGuardaLogins(c);
     return c;
@@ -87,9 +94,13 @@ async function ligarGuardaLogins(c) {
   finally { await pg.close().catch(() => {}); }
 }
 // As abas da última vez não precisam voltar, só os logins.
-const limparAbas = () => { try { fs.rmSync(path.join(DIR_CHROME, 'Default', 'Sessions'), { recursive: true, force: true }); } catch { /* o Chrome ainda está fechando */ } };
+const limparAbas = () => { for (const d of ['Sessions', 'Sessions_Encrypted']) try { fs.rmSync(path.join(DIR_CHROME, 'Default', d), { recursive: true, force: true }); } catch { /* o Chrome ainda está fechando */ } };
 export const navegadorAberto = () => !!contexto;
-export async function fecharNavegador() { const c = contexto; contexto = null; atual = null; robo.chromeVisivel = false; await c?.close().catch(() => {}); }
+export async function fecharNavegador() {
+  const c = contexto; contexto = null; atual = null; robo.chromeVisivel = false;
+  if (c) fechando = c.close().catch(() => {}).then(() => { fechando = null; });
+  await fechando;
+}
 
 // ---------- janela comum, para você entrar nas contas ----------
 // O Google recusa login em Chrome controlado por programa. Para você entrar, abre o Chrome normal, sem o robô no
@@ -101,7 +112,7 @@ async function abrirJanelaComum(urls) {
   const exe = chromeInstalado();
   if (!exe) throw new Error('Não achei o Google Chrome instalado neste computador.');
   await fecharJanelaComum();
-  if (!INVISIVEL && !guardaLogins()) await navegador(); // só na primeira vez: liga a opção que guarda os logins
+  if (!INVISIVEL && !guardaLogins()) await navegador(false); // só na primeira vez: liga a opção que guarda os logins
   await fecharNavegador();
   fs.mkdirSync(DIR_CHROME, { recursive: true }); limparAbas();
   if (!INVISIVEL) await arrumarJanela('livre', DIR_CHROME);
@@ -157,11 +168,12 @@ export async function conectar(ids) {
   });
   j.fim.then(async ({ repassou }) => {
     if (repassou) { robo.aviso = 'Já existe uma janela do Chrome do robô aberta. Feche-a e clique em conectar de novo.'; return; }
-    const pg = await (await navegador()).newPage();
-    for (const id of ids) {
+    for (const id of [...ids].sort((a, b) => !!FONTES[b].semJanela - !!FONTES[a].semJanela)) {
       robo.conexao = { fase: 'conferindo', sites: ids, atual: id }; avisar();
+      const pg = await (await navegador(!FONTES[id].semJanela)).newPage();
       let dentro = false;
       try { dentro = await estaDentro(pg, id); } catch (e) { console.error(`${FONTES[id].nome}: não respondeu na conferência:`, e.message.split('\n')[0]); }
+      await pg.close().catch(() => {});
       db.contas[id] = { conectada: dentro, em: new Date().toISOString() }; salvar();
       if (dentro) novas.push(id);
     }
@@ -175,6 +187,25 @@ export async function conectar(ids) {
     });
 }
 const caiu = new Set(); // sites que pediram login no meio do último envio
+
+/** Abre páginas de um site sem janela, só para ler. f recebe { pg, abrir, resposta }; abrir devolve false se o site pediu login. */
+export async function visitar(id, f) {
+  const fonte = FONTES[id], pg = await (await navegador(false)).newPage();
+  const abrir = async (url) => {
+    for (let i = 0; i < 2; i++) { // o site pode passar pela tela de login só para renovar o acesso: confirma antes de dizer que caiu
+      await pg.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 }); await assentar(pg, i ? 3000 : 800);
+      if (!ehLogin(pg.url(), fonte)) return true;
+    }
+    return false;
+  };
+  // O que a própria página pede ao site dela, do jeito que chegou.
+  const resposta = (re) => pg.waitForResponse((r) => r.request().method() === 'GET' && re.test(r.url()) && r.ok(), { timeout: 30000 }).then((r) => r.json()).catch(() => null);
+  try { return await f({ pg, abrir, resposta }); }
+  finally {
+    await pg.close().catch(() => {});
+    if (!trabalhando && !robo.conexao && robo.semJanela) await fecharNavegador();
+  }
+}
 
 async function assentar(pg, ms = 1200) {
   await pg.waitForLoadState('domcontentloaded', { timeout: 30000 }).catch(() => {});
@@ -190,10 +221,13 @@ async function ler(pg, nome) {
 
 // ---------- conversa com você ----------
 let resolverPedido = null;
+// Esta etapa é de gente e o Chrome está sem janela: a candidatura recomeça com uma.
+class PrecisaJanela extends Error {}
 // tipo: login | captcha | perguntas | sigiloso | conferir | confirmar
 async function pedir(pedido, pg) {
   // Pergunta se responde no painel. O resto precisa de você dentro do Chrome, então ele aparece.
   const noChrome = !!pg && pedido.tipo !== 'perguntas';
+  if (noChrome && robo.semJanela) throw new PrecisaJanela();
   if (noChrome) await mostrarChrome(pg);
   if (!robo.ligado) return { acao: 'pausou' };
   const r = await new Promise((ok) => {
@@ -300,9 +334,9 @@ async function preencher(pg, { campo, valor, arquivo }, pdf) {
 }
 
 // Preenche o que souber na tela atual e devolve o que ficou faltando.
-async function preencherTela(pg, categoria) {
+async function preencherTela(pg, categoria, daVez = {}) {
   const campos = await ler(pg, 'campos');
-  const plano = planejar(campos, lerJson('perfil.json'), db.respostas);
+  const plano = planejar(campos, lerJson('perfil.json'), { ...db.respostas, ...daVez });
   const pdf = plano.preencher.some((p) => p.arquivo) ? await arquivoPara(categoria) : null;
   const feitos = [];
   let anexou = false;
@@ -313,7 +347,7 @@ async function preencherTela(pg, categoria) {
   return { ...plano, campos, feitos, anexou };
 }
 
-async function perguntar(pg, todas) {
+async function perguntar(pg, todas, daVez) {
   const conta = {};
   for (const c of todas) conta[chave(c)] = (conta[chave(c)] || 0) + 1;
   const perguntas = todas.filter((c) => chave(c) && conta[chave(c)] === 1), ilegiveis = todas.length - perguntas.length;
@@ -331,7 +365,9 @@ async function perguntar(pg, todas) {
     const x = r.respostas?.[c.id];
     if (!x) continue;
     const valor = String(x.valor ?? '').trim();
-    if (x.lembrar && chave(c)) db.respostas[chave(c)] = { pergunta: c.rotulo, valor, opcoes: c.opcoes || null, em: new Date().toISOString() };
+    const resposta = { pergunta: c.rotulo, valor, opcoes: c.opcoes || null, em: new Date().toISOString() };
+    if (chave(c)) daVez[chave(c)] = resposta; // se a candidatura recomeçar com janela, não pergunta de novo
+    if (x.lembrar && chave(c)) db.respostas[chave(c)] = resposta;
     if (valor) await preencher(pg, { campo: c, valor }).catch(() => {});
   }
   salvar();
@@ -339,17 +375,25 @@ async function perguntar(pg, todas) {
 
 // ---------- uma candidatura. Sempre termina lançando Parar com o resultado. ----------
 async function aplicar(vaga) {
+  const memo = { respostas: {}, perguntei: new Set(), anexou: false };
+  if (FONTES[vaga.fonte]?.semJanela && !db.config.mostrarChrome) {
+    try { return await tentar(vaga, memo, false); }
+    catch (e) { if (!(e instanceof PrecisaJanela)) throw e; }
+  }
+  return tentar(vaga, memo, true);
+}
+async function tentar(vaga, memo, comJanela) {
   const fonte = FONTES[vaga.fonte];
   const nomeSite = fonte?.nome ?? new URL(vaga.url).hostname;
   let pg;
   const abas = new Set();
   const acompanhar = (p) => { abas.add(p); atual = p; p.on('popup', (n) => { pg = n; acompanhar(n); if (!robo.pedido) esconderChrome(); }); };
-  const novaAba = async () => { pg = await (await navegador()).newPage(); acompanhar(pg); };
+  const novaAba = async () => { pg = await (await navegador(comJanela)).newPage(); acompanhar(pg); };
   await novaAba();
 
-  let clicou = false, logins = 0, ultima = '', semResposta = 0, anexou = false;
+  let clicou = false, logins = 0, ultima = '', semResposta = 0;
   let antes = new Set();
-  const jaPerguntei = new Set();
+  const jaPerguntei = memo.perguntei;
 
   const abrirVaga = async () => {
     passo(`Abrindo a vaga no ${nomeSite}`);
@@ -360,7 +404,7 @@ async function aplicar(vaga) {
   };
   const entrar = async () => {
     if (++logins > 2) throw new Parar('precisa', `O ${nomeSite} continua pedindo login`);
-    const conta = fonte && db.contas[vaga.fonte], recente = conta?.conectada && Date.now() - new Date(conta.em) < 30 * 60000;
+    const conta = fonte && db.contas[vaga.fonte], recente = memo.recente ??= !!conta?.conectada && Date.now() - new Date(conta.em) < 30 * 60000;
     if (fonte) { db.contas[vaga.fonte] = { conectada: false, caiu: true, em: new Date().toISOString() }; salvar(); }
     const titulo = `Entre na sua conta do ${nomeSite}`;
     if (fonte && logins === 1 && !recente) { caiu.add(vaga.fonte); throw new Parar('fila', `O ${nomeSite} pediu login de novo`); } // segue com os outros sites, sem abrir janela
@@ -380,6 +424,7 @@ async function aplicar(vaga) {
     await abrirVaga();
     for (let volta = 0; volta < 25; volta++) {
       if (!robo.ligado) throw new Parar('fila', 'Robô pausado');
+      vaga.idNoSite = pg.url().match(/\/candidates\/applications\/(\d+)/)?.[1] ?? vaga.idNoSite; // para achar esta candidatura depois
 
       if (await ler(pg, 'captcha')) {
         await humano({ tipo: 'captcha', titulo: `Resolva a verificação do ${nomeSite}`, texto: 'O site quer confirmar que tem uma pessoa aí. Resolva na janela do Chrome e continue.' }, pg);
@@ -432,12 +477,12 @@ async function aplicar(vaga) {
       if (!modal && !(etapa && botoes.some((b) => etapa.test(b.texto))) && !(await ler(pg, 'campos')).length && semResposta++ < 3) { passo('Esperando a resposta do site'); await assentar(pg, 2500); continue; }
 
       passo('Preenchendo o formulário');
-      const tela = await preencherTela(pg, vaga.categoria);
-      if (tela.anexou && !anexou) { anexou = true; registrar(vaga, 'Currículo anexado'); }
+      const tela = await preencherTela(pg, vaga.categoria, memo.respostas);
+      if (tela.anexou && !memo.anexou) { memo.anexou = true; registrar(vaga, 'Currículo anexado'); }
       const pendentes = tela.perguntar.filter((c) => c.obrigatorio || !jaPerguntei.has(chave(c)));
       if (pendentes.length) {
         pendentes.forEach((c) => jaPerguntei.add(chave(c)));
-        await perguntar(pg, pendentes);
+        await perguntar(pg, pendentes, memo.respostas);
         passo('Preenchendo o formulário');
       }
       if (tela.sigilosos.length) {
@@ -506,13 +551,17 @@ export async function ligar() {
       const ate = Date.now() + db.config.intervaloSegundos * 1000;
       while (robo.ligado && Date.now() < ate && naFila().length) { passo(`Próxima vaga em ${Math.ceil((ate - Date.now()) / 5000) * 5} s`); await esperar(1000); }
     }
-  } finally { trabalhando = false; robo.ligado = false; robo.vagaAtual = null; robo.passo = ''; avisar(); }
+  } finally {
+    trabalhando = false; robo.ligado = false; robo.vagaAtual = null; robo.passo = ''; avisar();
+    if (!robo.chromeVisivel) await fecharNavegador(); // terminou: não deixa Chrome nenhum aberto por trás
+  }
 }
 export function desligar() { robo.ligado = false; caiu.clear(); responderPedido({ acao: 'pausou' }); avisar(); }
 
 // ---------- uso manual ----------
+export const enviando = () => trabalhando;
 export async function abrirNoRobo(url) {
-  const ctx = await navegador();
+  const ctx = await navegador(true);
   const pg = ctx.pages().find((p) => p.url() === 'about:blank') || await ctx.newPage();
   await pg.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await mostrarChrome(pg);

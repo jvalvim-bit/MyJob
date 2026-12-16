@@ -23,6 +23,12 @@ test('região: estado inteiro, outras cidades, Brasil e home office', () => {
   for (const l of ['São Paulo + 26 cidades', 'Sao Paulo - São Paulo', 'Teresina/PI', 'Remoto', 'Home Office']) assert.equal(cidadeOk(l, sp), true, l);
   assert.equal(cidadeOk('São Luís - MA', sp), false); assert.equal(cidadeOk('Niterói / RJ', { ...cfg, alcance: 'brasil' }), true);
 });
+test('outra cidade no título barra, mesmo com o site dizendo que é aqui', () => {
+  const fora = ['Vendedor Imperatriz - MA', 'APRENDIZ DE LOJA - IMPERATRIZ - MA - ID: 10', 'Promotor De Vendas - Parauapebas/PA', 'Vendedor (Bacabal - MA)'];
+  for (const t of fora) { const a = avaliar(vaga({ titulo: t.replace('APRENDIZ ', '') }), cfg); assert.equal(a.serve, false, t); assert.match(a.motivos[0], /^O título diz (Imperatriz|Bacabal)\/MA|^O título diz Parauapebas\/PA/); }
+  for (const t of ['Atendente - São Luís/MA', 'Recepcionista - São Luiz, MA', 'Vendedor - São Luís e Imperatriz - MA', 'Operador de Loja | Campanha Natal', 'Atendente Central Telemarketing', 'Vendedor SLZ', 'Operador(a) de Loja Mercearia CENTRO', 'Atendente ( CENTRO - SAO LUIS/MA)']) assert.equal(avaliar(vaga({ titulo: t }), cfg).serve, true, t);
+  assert.equal(avaliar(vaga({ titulo: 'Vendedor Imperatriz - MA' }), { ...cfg, alcance: 'estados', estados: ['MA'] }).serve, true);
+});
 test('lê salários como os sites escrevem', () => {
   assert.deepEqual(extrairSalario('R$ 1.787,00'), { min: 1787, max: 1787, origem: 'anúncio' });
   assert.deepEqual(extrairSalario('R$ 1.600,00 a R$ 2.000,00'), { min: 1600, max: 2000, origem: 'anúncio' });
