@@ -65,15 +65,14 @@ Choose the areas you want, uncheck what you don't, and start. A job you skip doe
 ## How it works
 
 ```mermaid
-flowchart LR
-  Boards["Public job pages"] --> Search["Search<br/>busca.js, fontes.js"]
-  Search --> Filter["Filter and score<br/>filtro.js, regiao.js"]
+flowchart TB
+  Search["Search public job pages"] --> Filter["Filter and score"]
   Filter --> You{"You approve"}
-  You --> Robot["Robot in Chrome<br/>robo.js, pagina.js"]
-  Resume["Résumé per job type<br/>curriculo.js"] --> Robot
-  Robot -->|"password, captcha,<br/>document, question"| Ask["Asks you"]
-  Ask --> Robot
-  Robot -->|"site confirmed"| Track["Sent and tracked"]
+  You --> Robot["Robot applies in Chrome"]
+  Resume["Résumé for that job type"] --> Robot
+  Robot -->|"password, captcha, question"| Ask["Asks you"]
+  Ask -->|"you answer"| Robot
+  Robot -->|"site confirms"| Track["Sent and tracked"]
 ```
 
 Some decisions behind it:
