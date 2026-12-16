@@ -110,8 +110,8 @@ Job boards have their own terms of use, and some restrict automation. Check them
 You need Windows 10 or 11, [Node.js 20 or later](https://nodejs.org) and Google Chrome.
 
 ```bash
-git clone https://github.com/jvalvim-bit/robo-de-vagas.git
-cd robo-de-vagas
+git clone https://github.com/jvalvim-bit/MyJob.git
+cd MyJob
 npm install
 npm start
 ```
